@@ -99,3 +99,6 @@ pnpm --dir apps/web run test:e2e
 - **[System Architecture](architecture.md)** — Component boundaries, schemas, and invariants.
 - **[Product Requirements](prd_appmo_studio.md)** — User flows, roadmap, and metrics.
 - **[JUCE 8 Plugin Guide](apps/plugin/README.md)** — VST3/AU/Standalone build and `pluginval` validation.
+
+## License
+MIT License — see [LICENSE](LICENSE) for details. Third-party optional weights (such as gated `Metacreation/MIDI-GPT` checkpoints) remain governed by their own upstream licenses.
