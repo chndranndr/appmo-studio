@@ -1,0 +1,62 @@
+[project]
+name = "appmo-api"
+version = "0.1.0"
+description = "APPMO Studio FastAPI backend and symbolic music generation engine"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.7.0",
+    "symusic>=0.5.5",
+    "miditok>=3.0.4",
+    "numpy>=1.26.0,<2.3.0",
+    "sqlalchemy>=2.0.36",
+    "alembic>=1.14.0",
+    "httpx>=0.28.0",
+    "sse-starlette>=2.2.0",
+    "openai>=1.60.0",
+    "python-multipart>=0.0.34",
+    "pyyaml>=6.0.4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.25.0",
+    "ruff>=0.9.0",
+]
+s3 = [
+    "boto3>=1.35.0",
+]
+postgres = [
+    "psycopg[binary]>=3.2.0",
+]
+cuda = [
+    "torch>=2.5.0",
+]
+midigpt = [
+    "midigpt[inference]>=0.1.0",
+    "huggingface-hub>=0.27.0",
+    "transformers>=4.47.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cu126", marker = "sys_platform == 'win32' or sys_platform == 'linux'" },
+]

@@ -1,0 +1,62 @@
+name: CI — Backend, Frontend & Commercial License Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-and-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync backend dependencies
+        working-directory: services/api
+        run: uv sync --extra dev
+
+      - name: Lint backend & ML scripts (ruff)
+        run: |
+          uv run --project services/api ruff check services/api/app services/api/tests
+          uv run --project services/api ruff check ml/scripts/audit_license.py ml/scripts/train_sft_lora.py ml/scripts/train_dpo.py
+
+      - name: Run full pytest suite (Phase 0-3)
+        working-directory: services/api
+        run: uv run pytest -v
+
+      - name: Run Commercial License & Provenance Audit
+        run: uv run --project services/api python ml/scripts/audit_license.py --repo-root .
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+
+      - name: Install, lint, and build static SPA
+        working-directory: apps/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run build
+
+      - name: Install Playwright Chromium & run E2E tests
+        working-directory: apps/web
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm run test:e2e

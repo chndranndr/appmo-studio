@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Node / Web
+node_modules/
+apps/web/dist/
+apps/web/.vite/
+apps/web/test-results/
+apps/web/playwright-report/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Generated Data & Models
+data/
+*.db
+*.sqlite
+*.sqlite3
+ml/checkpoints/
+apps/plugin/build/
+ml/data/rd/*
+!ml/data/rd/.gitkeep
+ml/data/commercial/*
+!ml/data/commercial/.gitkeep
+*.mid
+*.sf2
+*.sf3
+*.ckpt
+*.safetensors
+*.pt
+*.pth
+
+# IDE / OS
+.DS_Store
+Thumbs.db
+.vscode/
