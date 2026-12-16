@@ -120,6 +120,15 @@ export class StudioAudioEngine {
     this.rafId = window.requestAnimationFrame(animate);
   }
 
+  updateCandidateLive(candidate: CandidateResult, tempoBpm: number): void {
+    if (this.isPlaying && candidate.total_ticks !== this.candidate?.total_ticks) {
+      this.start(candidate, tempoBpm);
+      return;
+    }
+    this.candidate = candidate;
+    this.tempoBpm = tempoBpm;
+  }
+
   stop(): void {
     this.isPlaying = false;
     if (this.timerId !== null) {

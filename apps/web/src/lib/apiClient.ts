@@ -1,5 +1,5 @@
 import type {
-  AccompanyResponse,
+  AccompanyResponse, TransformRequest, TransformResponse,
   Blueprint,
   CandidateResult,
   GenerateResponse,
@@ -11,10 +11,24 @@ import type {
   PlanResponse,
 } from "./types";
 
-const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "";
+const ENV_API_BASE = (import.meta.env.VITE_API_BASE as string | undefined)?.trim() ?? "";
+
+function getApiBase(): string {
+  if (ENV_API_BASE) return ENV_API_BASE.replace(/\/+$/, "");
+  if (typeof window !== "undefined") {
+    const host = window.location?.hostname ?? "";
+    const hasJuceBridge = Boolean(
+      (window as { __JUCE__?: { backend?: unknown } }).__JUCE__?.backend,
+    );
+    if (hasJuceBridge || host === "juce.backend" || window.location?.protocol === "file:") {
+      return "http://127.0.0.1:8000";
+    }
+  }
+  return "";
+}
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetch(`${getApiBase()}${path}`, {
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
     ...init,
   });
@@ -68,7 +82,7 @@ export async function generateCandidatesStream(
   );
 
   return new Promise<GenerateResponse>((resolve, reject) => {
-    const es = new EventSource(`${API_BASE}${accepted.events_url}`);
+    const es = new EventSource(`${getApiBase()}${accepted.events_url}`);
     let settled = false;
 
     const handleStage = (raw: MessageEvent<string>) => {
@@ -139,11 +153,11 @@ export function getFeedbackStats(): Promise<{ total_preference_pairs: number }> 
 }
 
 export function resolveMidiUrl(midiUrl: string): string {
-  return `${API_BASE}${midiUrl}`;
+  return `${getApiBase()}${midiUrl}`;
 }
 
 export function resolveStemPackUrl(generationId: string): string {
-  return `${API_BASE}/v1/generations/${generationId}/stem-pack`;
+  return `${getApiBase()}/v1/generations/${generationId}/stem-pack`;
 }
 
 export async function accompanyMidi(
@@ -168,7 +182,7 @@ export async function accompanyMidi(
     form.append("seamless_loop", String(options.seamless_loop));
   }
 
-  const res = await fetch(`${API_BASE}/v1/accompany`, {
+  const res = await fetch(`${getApiBase()}/v1/accompany`, {
     method: "POST",
     body: form,
   });
@@ -177,4 +191,8 @@ export async function accompanyMidi(
     throw new Error(`API ${res.status}: ${text}`);
   }
   return (await res.json()) as AccompanyResponse;
+}
+
+export function transformCandidate(payload:TransformRequest) {
+ return requestJson<TransformResponse>("/v1/transform",{method:"POST",body:JSON.stringify(payload)});
 }

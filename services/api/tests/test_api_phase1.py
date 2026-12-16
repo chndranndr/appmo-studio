@@ -28,6 +28,24 @@ def test_health_endpoint(client: TestClient) -> None:
     assert body["engines"]["hybrid"] is True
 
 
+def test_juce_webview_cors_and_private_network_preflight(client: TestClient) -> None:
+    preflight = client.options(
+        "/health",
+        headers={
+            "Origin": "https://juce.backend",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Private-Network": "true",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers.get("access-control-allow-origin") == "https://juce.backend"
+    assert preflight.headers.get("access-control-allow-private-network") == "true"
+
+    res = client.get("/health", headers={"Origin": "https://juce.backend"})
+    assert res.status_code == 200
+    assert res.headers.get("access-control-allow-origin") == "https://juce.backend"
+
+
 def test_anti_cliche_detects_and_upgrades_axis_of_awesome() -> None:
     raw = make_blueprint_4_4().to_json_dict()
     raw["global"]["key_root"] = "C"

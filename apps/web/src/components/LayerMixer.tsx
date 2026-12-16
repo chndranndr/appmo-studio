@@ -139,7 +139,7 @@ export function LayerMixer({
           <button
             type="button"
             onClick={onMutate}
-            disabled={isMutating}
+            disabled={isMutating || isComparingOriginal}
             className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-50"
           >
             <Shuffle className="h-3.5 w-3.5" />
@@ -180,7 +180,7 @@ export function LayerMixer({
                     : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
-                {isComparingOriginal ? "A: Orig" : "B: Mut"}
+                {isComparingOriginal ? "Return to edit" : "Compare Original"}
               </button>
             )}
           </div>

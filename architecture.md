@@ -167,6 +167,7 @@ Enforced by `services/api/app/schemas/generation.py`:
 | `/v1/plan` | `POST` | Stage 1 Blueprint planning + anti-cliché check | Prompt + musical controls | Validated Blueprint JSON `v1.1` + anti-cliché report |
 | `/v1/generate` | `POST` | Stage 2 multi-track batch generation (queued) | Blueprint JSON + `num_candidates` (default 3) | `job_id` / ranked `Candidate[]` + `.mid` URLs |
 | `/v1/jobs/{job_id}/events` | `GET` | Real-time pipeline progress stream | `job_id` | SSE (`planning`, `generating`, `reranking`, `completed`, `error`) |
+| `/v1/transform` | `POST` | CPU key, mode and meter edits followed by optional serialized AI refinement | Parent generation, Blueprint, targets, transform mode | Persisted child candidate and updated Blueprint |
 | `/v1/mutate` | `POST` | Targeted bar/track infilling & mutation | `parent_generation_id` + `mutation` block | Mutated `Candidate` with 100% locked-region preservation |
 | `/v1/generations/{id}/midi` | `GET` | Export clean SMF Type 1 binary | `generation_id` | `.mid` file (labeled tracks, tempo/meter meta-events) |
 | `/v1/feedback` | `POST` | Implicit DPO preference logging | `chosen_id`, `rejected_ids`, `blueprint`, `event_type` | Confirmation of logged preference pair |

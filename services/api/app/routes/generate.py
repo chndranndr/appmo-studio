@@ -19,11 +19,12 @@ from app.engine.accompany import prepare_accompaniment_inputs
 from app.engine.gpu_runtime import probe_gpu_status
 from app.engine.midigpt_engine import MidiGptEngine
 from app.engine.midirwkv_engine import MidiRwkvEngine
-from app.engine.postprocess import score_to_track_events
+from app.engine.postprocess import preserve_locked_regions, score_candidate, score_to_track_events
 from app.engine.router import EngineRouter
 from app.engine.stem_pack import build_stem_pack_zip
+from app.engine.transform import reflow_time_signature, transform_key_and_mode
 from app.planner.llm_planner import PlanRequest, PlanResponse, plan_blueprint
-from app.schemas.blueprint import Blueprint, KeyRoot, ModeName
+from app.schemas.blueprint import Blueprint, KeyRoot, ModeName, MutationSpec
 from app.schemas.generation import (
     AccompanyResponse,
     CandidateResult,
@@ -31,6 +32,8 @@ from app.schemas.generation import (
     GenerateRequest,
     GenerateResponse,
     MutateRequest,
+    TransformRequest,
+    TransformResponse,
 )
 from app.storage.db import get_storage
 
@@ -221,33 +224,71 @@ async def mutate_generation(req: MutateRequest) -> CandidateResult:
             req.engine,
         )
 
-    ppq = parent_rec.ppq
+    return _persist_child(bp, parent_id, mutated.score, mutated.engine_used, mutated.seed, mutated.scores).candidate
+
+
+@router.post("/transform", response_model=TransformResponse)
+async def transform_generation(req: TransformRequest) -> TransformResponse:
+    storage = get_storage()
+    parent_id = req.parent_generation_id
+    parent = storage.get_generation(parent_id)
+    if parent is None or not storage.midi_exists(parent):
+        raise HTTPException(404, "Parent generation not found")
+    bp = req.blueprint.model_copy(deep=True)
+    score = Score.from_midi(storage.read_midi_bytes(parent))
+    if req.target_key_root or req.target_mode:
+        score, bp = transform_key_and_mode(score, bp, req.target_key_root, req.target_mode)
+    if req.target_time_signature and req.target_time_signature != bp.global_.time_signature:
+        score, bp = reflow_time_signature(score, bp, req.target_time_signature)
+
+    bp.mutation = MutationSpec(parent_generation_id=parent_id)
+    engine, seed = "instant", parent.seed
+    if req.transform_mode != "instant":
+        async with gpu_semaphore:
+            if req.transform_mode == "ai_polish":
+                bp.mutation.operation = "reharmonize"
+                result = await asyncio.to_thread(engine_router.mutate_locked, score, bp, req.engine)
+                score = result.score
+            else:
+                result, = await asyncio.to_thread(engine_router.generate_ranked, bp, 1, req.engine)
+                generated = result.score
+                if generated.ticks_per_quarter != score.ticks_per_quarter:
+                    generated = generated.resample(score.ticks_per_quarter, min_dur=1)
+                score = preserve_locked_regions(score, generated, bp)
+            engine, seed = result.engine_used, result.seed
+    return _persist_child(bp, parent_id, score, engine, seed, score_candidate(score, bp))
+
+
+def _persist_child(bp, parent_id, score, engine_used, seed, scores) -> TransformResponse:
+    storage = get_storage()
+    ppq = score.ticks_per_quarter
     total_ticks = bp.global_.num_bars * bp.global_.time_signature.ticks_per_bar(ppq)
-    track_events = score_to_track_events(mutated.score, bp)
+    track_events = score_to_track_events(score, bp)
     bp_id = storage.save_blueprint(bp.meta.prompt, bp.to_json_dict())
 
     rec = storage.save_generation(
         blueprint_id=bp_id,
         parent_generation_id=parent_id,
-        engine_used=mutated.engine_used,
-        seed=mutated.seed,
+        engine_used=engine_used,
+        seed=seed,
         ppq=ppq,
         total_ticks=total_ticks,
-        midi_bytes_writer=mutated.score.dump_midi,
-        scores_dict=mutated.scores.model_dump(),
+        midi_bytes_writer=score.dump_midi,
+        scores_dict=scores.model_dump(),
         tracks_list=[te.model_dump() for te in track_events],
     )
-    return CandidateResult(
+    candidate = CandidateResult(
         generation_id=rec.id,
         parent_generation_id=parent_id,
-        engine_used=mutated.engine_used,
-        seed=mutated.seed,
+        engine_used=engine_used,
+        seed=seed,
         ppq=ppq,
         total_ticks=total_ticks,
-        scores=mutated.scores,
+        scores=scores,
         midi_url=f"/v1/generations/{rec.id}/midi",
         tracks=track_events,
     )
+    return TransformResponse(blueprint_id=bp_id, blueprint=bp, candidate=candidate)
 
 
 @router.get("/generations/{generation_id}/midi")

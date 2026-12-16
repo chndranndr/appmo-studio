@@ -3,6 +3,16 @@ export type KeyRoot =
   | "F" | "F#" | "Gb" | "G" | "G#" | "Ab" | "A" | "A#" | "Bb" | "B";
 
 export type ModeName =
+  | "major_pentatonic"
+  | "minor_pentatonic"
+  | "blues"
+  | "phrygian_dominant"
+  | "lydian_dominant"
+  | "locrian"
+  | "melodic_minor"
+  | "whole_tone"
+  | "diminished"
+  | "altered"
   | "ionian"
   | "dorian"
   | "phrygian"
@@ -169,3 +179,15 @@ export interface DawSyncEvent {
   denominator: 2 | 4 | 8 | 16;
   isPlaying: boolean;
 }
+
+export type TransformMode = "instant" | "ai_polish" | "ai_regroove";
+export interface TransformRequest {
+ parent_generation_id:string;
+ blueprint:Blueprint;
+ target_key_root?:KeyRoot;
+ target_mode?:ModeName;
+ target_time_signature?:TimeSignatureSpec;
+ transform_mode?:TransformMode;
+ engine?:"auto"|"hybrid"|"midigpt"|"midirwkv";
+}
+export interface TransformResponse { blueprint_id:string; blueprint:Blueprint; candidate:CandidateResult }

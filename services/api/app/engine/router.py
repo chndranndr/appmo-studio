@@ -70,7 +70,14 @@ class EngineRouter:
 
         ranked: list[RankedCandidate] = []
         for raw in raw_list:
-            clean = sanitize_and_humanize(raw.score, blueprint, seed=raw.seed, apply_humanize=True)
+            # GenerationRecord and the SPA use a fixed 480 PPQ timeline.
+            score = raw.score
+            if score.ticks_per_quarter != 480:
+                score = score.resample(480, min_dur=1)
+            clean = sanitize_and_humanize(
+                score, blueprint, seed=raw.seed, apply_humanize=True,
+                strict_harmony=raw.engine_used == "midigpt",
+            )
             scores = score_candidate(clean, blueprint)
             ranked.append(
                 RankedCandidate(
@@ -116,7 +123,10 @@ class EngineRouter:
                 "Engine '%s' failed during mutate; falling back to hybrid.", engine.name
             )
             raw = self.engines["hybrid"].mutate(parent_score, effective_bp)
-        clean_mut = sanitize_and_humanize(raw.score, effective_bp, seed=raw.seed, apply_humanize=True)
+        score = raw.score
+        if score.ticks_per_quarter != parent_score.ticks_per_quarter:
+            score = score.resample(parent_score.ticks_per_quarter, min_dur=1)
+        clean_mut = sanitize_and_humanize(score, effective_bp, seed=raw.seed, apply_humanize=True)
         merged = preserve_locked_regions(parent_score, clean_mut, effective_bp)
         scores = score_candidate(merged, effective_bp)
         return RankedCandidate(

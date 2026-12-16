@@ -4,7 +4,14 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.schemas.blueprint import Blueprint, LayerName, MutationSpec
+from app.schemas.blueprint import (
+    Blueprint,
+    KeyRoot,
+    LayerName,
+    ModeName,
+    MutationSpec,
+    TimeSignatureSpec,
+)
 
 
 class NoteEvent(BaseModel):
@@ -77,6 +84,25 @@ class FeedbackResponse(BaseModel):
 
 
 class AccompanyResponse(BaseModel):
+    blueprint_id: str
+    blueprint: Blueprint
+    candidate: CandidateResult
+
+
+TransformMode = Literal["instant", "ai_polish", "ai_regroove"]
+
+
+class TransformRequest(BaseModel):
+    parent_generation_id: str
+    blueprint: Blueprint
+    target_key_root: KeyRoot | None = None
+    target_mode: ModeName | None = None
+    target_time_signature: TimeSignatureSpec | None = None
+    transform_mode: TransformMode = "instant"
+    engine: Literal["auto", "hybrid", "midigpt", "midirwkv"] = "auto"
+
+
+class TransformResponse(BaseModel):
     blueprint_id: str
     blueprint: Blueprint
     candidate: CandidateResult

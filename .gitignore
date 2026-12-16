@@ -26,6 +26,7 @@ data/
 *.sqlite3
 ml/checkpoints/
 apps/plugin/build/
+apps/plugin/build-*/
 ml/data/rd/*
 !ml/data/rd/.gitkeep
 ml/data/commercial/*

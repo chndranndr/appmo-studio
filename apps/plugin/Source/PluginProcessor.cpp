@@ -3,7 +3,6 @@
 
 APPMOStudioAudioProcessor::APPMOStudioAudioProcessor()
     : AudioProcessor(BusesProperties()
-                         .withInput("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true))
 {
 }
@@ -17,6 +16,8 @@ bool APPMOStudioAudioProcessor::isBusesLayoutSupported(const BusesLayout& layout
     const auto& out = layouts.getMainOutputChannelSet();
     if (out != juce::AudioChannelSet::mono() && out != juce::AudioChannelSet::stereo())
         return false;
+    if (!layouts.getMainInputChannelSet().isDisabled())
+        return false;
     return true;
 }
 
@@ -25,13 +26,12 @@ void APPMOStudioAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 {
     juce::ScopedNoDenormals noDenormals;
 
-    // Pass audio through untouched while polling DAW transport metadata lock-free.
-    for (auto i = getTotalNumInputChannels(); i < getTotalNumOutputChannels(); ++i)
-        buffer.clear(i, 0, buffer.getNumSamples());
+    // Instrument outputs silence on the host audio bus while polling DAW transport metadata lock-free.
+    buffer.clear();
 
-    if (auto* playHead = getPlayHead())
+    if (auto* currentPlayHead = getPlayHead())
     {
-        if (const auto pos = playHead->getPosition())
+        if (const auto pos = currentPlayHead->getPosition())
         {
             if (const auto bpm = pos->getBpm())
                 dawBpm.store(*bpm, std::memory_order_relaxed);

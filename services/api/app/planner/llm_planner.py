@@ -155,10 +155,10 @@ def _build_theory_fallback_blueprint(req: PlanRequest, seed: int) -> Blueprint:
     spicy = req.harmonic_spice >= 0.5
 
     def chord_on_degree(deg_idx: int, force_color: str | None = None) -> str:
-        iv = mode_ivs[deg_idx % 7]
-        third_iv = (mode_ivs[(deg_idx + 2) % 7] - iv) % 12
-        fifth_iv = (mode_ivs[(deg_idx + 4) % 7] - iv) % 12
-        sev_iv = (mode_ivs[(deg_idx + 6) % 7] - iv) % 12
+        iv = mode_ivs[deg_idx % len(mode_ivs)]
+        third_iv = (mode_ivs[(deg_idx + 2) % len(mode_ivs)] - iv) % 12
+        fifth_iv = (mode_ivs[(deg_idx + 4) % len(mode_ivs)] - iv) % 12
+        sev_iv = (mode_ivs[(deg_idx + 6) % len(mode_ivs)] - iv) % 12
         name = PC_TO_NAME[(root_pc + iv) % 12]
         if force_color:
             return f"{name}{force_color}"

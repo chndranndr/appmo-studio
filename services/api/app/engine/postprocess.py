@@ -26,6 +26,7 @@ def sanitize_and_humanize(
     blueprint: Blueprint,
     seed: int,
     apply_humanize: bool = True,
+    strict_harmony: bool = False,
 ) -> Score:
     """Enforce harmonic guard, zero overlapping/stuck notes, loop bounds, and humanization."""
     rng = random.Random(seed + 7919)
@@ -58,16 +59,6 @@ def sanitize_and_humanize(
             pitch = int(n.pitch)
             vel = int(n.velocity)
 
-            if not is_drum:
-                pitch = max(low, min(high, pitch))
-                span = _find_span(start, spans)
-                allowed_pcs = scale_pcs | span.chord.pitch_classes
-                if (pitch % 12) not in allowed_pcs and dur > short_passing_threshold:
-                    # Snap to nearest allowed pitch within track pitch_range
-                    candidates = [p for p in range(low, high + 1) if (p % 12) in allowed_pcs]
-                    if candidates:
-                        pitch = min(candidates, key=lambda p: abs(p - pitch))
-
             # Apply deterministic groove swing to off-beat subdivisions
             if swing_shift > 0 and start > 0:
                 pos_in_pulse = start % tpp
@@ -81,6 +72,16 @@ def sanitize_and_humanize(
                     start = max(0, min(total_ticks - 1, start + jitter))
                 vel = max(20, min(124, vel + rng.randint(-5, 5)))
 
+            if not is_drum:
+                pitch = max(low, min(high, pitch))
+                span = _find_span(start, spans)
+                allowed_pcs = scale_pcs | span.chord.pitch_classes
+                if (pitch % 12) not in allowed_pcs and (strict_harmony or dur > short_passing_threshold):
+                    # Snap to nearest allowed pitch within track pitch_range
+                    candidates = [p for p in range(low, high + 1) if (p % 12) in allowed_pcs]
+                    if candidates:
+                        pitch = min(candidates, key=lambda p: abs(p - pitch))
+
             # Clamp duration strictly inside seamless loop boundary
             if start + dur > total_ticks:
                 dur = total_ticks - start
@@ -90,36 +91,38 @@ def sanitize_and_humanize(
             valid_notes.append(Note(time=start, duration=dur, pitch=pitch, velocity=vel))
 
         # 2. Eliminate overlapping notes on the same pitch (prevents stuck notes in DAWs)
-        valid_notes.sort(key=lambda x: (x.pitch, x.time, x.duration))
-        resolved: list[Note] = []
-        for note in valid_notes:
-            if resolved and resolved[-1].pitch == note.pitch:
-                prev = resolved[-1]
-                if prev.time == note.time:
-                    # Keep the longer/louder one
-                    if note.duration > prev.duration:
-                        resolved[-1] = note
-                    continue
-                if prev.time + prev.duration > note.time:
-                    new_dur = note.time - prev.time
-                    if new_dur > 0:
-                        resolved[-1] = Note(
-                            time=prev.time,
-                            duration=new_dur,
-                            pitch=prev.pitch,
-                            velocity=prev.velocity,
-                        )
-                    else:
-                        resolved[-1] = note
-                        continue
-            resolved.append(note)
-
-        resolved.sort(key=lambda x: (x.time, x.pitch))
-        tr.notes.clear()
-        for r in resolved:
-            tr.notes.append(r)
+        tr.notes = resolve_overlaps(valid_notes)
 
     return cleaned
+
+
+def resolve_overlaps(valid_notes: list[Note]) -> list[Note]:
+    valid_notes.sort(key=lambda x: (x.pitch, x.time, x.duration))
+    resolved: list[Note] = []
+    for note in valid_notes:
+        if resolved and resolved[-1].pitch == note.pitch:
+            prev = resolved[-1]
+            if prev.time == note.time:
+                # Keep the longer/louder one
+                if note.duration > prev.duration:
+                    resolved[-1] = note
+                continue
+            if prev.time + prev.duration > note.time:
+                new_dur = note.time - prev.time
+                if new_dur > 0:
+                    resolved[-1] = Note(
+                        time=prev.time,
+                        duration=new_dur,
+                        pitch=prev.pitch,
+                        velocity=prev.velocity,
+                    )
+                else:
+                    resolved[-1] = note
+                    continue
+        resolved.append(note)
+
+    resolved.sort(key=lambda x: (x.time, x.pitch))
+    return resolved
 
 
 def preserve_locked_regions(

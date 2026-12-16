@@ -18,12 +18,20 @@ onto the DAW timeline.
 
 ## Build Commands
 
-### Windows (VST3 + Standalone)
+### Windows (VST3 + Standalone — Ninja + MSVC x64, Recommended)
+Run from a Visual Studio Developer Command Prompt (VS 2022 or VS 2026) or via `vcvars64.bat`. `CMakeLists.txt` automatically downloads the `Microsoft.Web.WebView2` NuGet SDK for static linking.
+
 ```powershell
-cd apps/plugin
-cmake -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release --target APPMOStudio_VST3 APPMOStudio_Standalone
+# Dev build (reads apps/web/dist directly on disk)
+cmake -S apps/plugin -B apps/plugin/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAPPMO_EMBED_WEB_DIST=OFF
+cmake --build apps/plugin/build --target APPMOStudio_VST3 APPMOStudio_Standalone
+
+# Self-contained release build (embeds apps/web/dist + default.sf3 in JUCE BinaryData)
+cmake -S apps/plugin -B apps/plugin/build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DAPPMO_EMBED_WEB_DIST=ON
+cmake --build apps/plugin/build-release --target APPMOStudio_VST3 APPMOStudio_Standalone
 ```
+
+Pass `-DAPPMO_COPY_PLUGIN_AFTER_BUILD=ON` (in an elevated terminal) to auto-copy `APPMO Studio.vst3` into `C:\Program Files\Common Files\VST3\`.
 
 ### macOS (VST3 + AU + Standalone)
 ```bash

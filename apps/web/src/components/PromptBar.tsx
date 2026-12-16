@@ -2,29 +2,12 @@ import { useRef } from "react";
 import { Sparkles, Loader2, Upload } from "lucide-react";
 import type { KeyRoot, ModeName, PlanRequest } from "../lib/types";
 
+import { categories, SCALE_CATALOG, METER_PRESETS } from "../lib/musicTheory";
+
 const KEY_ROOTS: KeyRoot[] = [
-  "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B",
+  "C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B",
 ];
 
-const MODES: { value: ModeName; label: string }[] = [
-  { value: "dorian", label: "Dorian" },
-  { value: "lydian", label: "Lydian" },
-  { value: "phrygian", label: "Phrygian" },
-  { value: "mixolydian", label: "Mixolydian" },
-  { value: "aeolian", label: "Aeolian (Minor)" },
-  { value: "harmonic_minor", label: "Harmonic Minor" },
-  { value: "ionian", label: "Ionian (Major)" },
-];
-
-const METER_PRESETS: { label: string; numerator: number; denominator: 2 | 4 | 8 | 16; grouping: number[] }[] = [
-  { label: "7/8 [2,2,3]", numerator: 7, denominator: 8, grouping: [2, 2, 3] },
-  { label: "7/8 [3,2,2]", numerator: 7, denominator: 8, grouping: [3, 2, 2] },
-  { label: "5/4 [3,2]", numerator: 5, denominator: 4, grouping: [3, 2] },
-  { label: "5/4 [2,3]", numerator: 5, denominator: 4, grouping: [2, 3] },
-  { label: "4/4 [4]", numerator: 4, denominator: 4, grouping: [4] },
-  { label: "6/8 [3,3]", numerator: 6, denominator: 8, grouping: [3, 3] },
-  { label: "3/4 [3]", numerator: 3, denominator: 4, grouping: [3] },
-];
 
 interface PromptBarProps {
   value: PlanRequest;
@@ -117,9 +100,9 @@ export function PromptBar({
                 onChange={(e) => onChange({ ...value, mode: e.target.value as ModeName })}
                 className="flex-1 rounded-md border border-[#2c3240] bg-[#0d0f12] px-2 py-1.5 text-xs text-zinc-100"
               >
-                {MODES.map((m) => (
-                  <option key={m.value} value={m.value}>{m.label}</option>
-                ))}
+                {categories.map(([id,label]) => <optgroup key={id} label={label}>
+                  {SCALE_CATALOG.filter(m=>m.category===id).map(m=><option key={m.id} value={m.id}>{m.label}</option>)}
+                </optgroup>)}
               </select>
             </div>
           </label>

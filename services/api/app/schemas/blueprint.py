@@ -8,6 +8,16 @@ KeyRoot = Literal[
     "C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B"
 ]
 ModeName = Literal[
+    "major_pentatonic",
+    "minor_pentatonic",
+    "blues",
+    "phrygian_dominant",
+    "lydian_dominant",
+    "locrian",
+    "melodic_minor",
+    "whole_tone",
+    "diminished",
+    "altered",
     "ionian",
     "dorian",
     "phrygian",

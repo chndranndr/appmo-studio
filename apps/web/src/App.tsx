@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Activity, Disc3 } from "lucide-react";
 import { BlueprintEditor } from "./components/BlueprintEditor";
+import { HarmonicRhythmLab } from "./components/harmonic-lab/HarmonicRhythmLab";
 import { LayerMixer } from "./components/LayerMixer";
 import { PianoRoll } from "./components/PianoRoll";
 import { PromptBar } from "./components/PromptBar";
@@ -10,6 +11,7 @@ import {
   getFeedbackStats,
   getHealth,
   logFeedback,
+  transformCandidate,
   mutateCandidate,
   planBlueprint,
   type JobProgressEvent,
@@ -31,6 +33,7 @@ import type {
   LayerName,
   MutationOperation,
   PlanRequest,
+  TransformMode,
 } from "./lib/types";
 
 const INITIAL_PLAN_REQ: PlanRequest = {
@@ -55,7 +58,9 @@ export function App() {
   const [plannerSource, setPlannerSource] = useState<string>("theory_fallback");
 
   const [candidates, setCandidates] = useState<CandidateResult[]>([]);
-  const [history, setHistory] = useState<CandidateResult[][]>([]);
+  const [history, setHistory] = useState<{ candidate: CandidateResult; blueprint: Blueprint }[][]>(
+    [],
+  );
   const [historyPtr, setHistoryPtr] = useState<number[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [isComparingOriginal, setIsComparingOriginal] = useState(false);
@@ -81,7 +86,9 @@ export function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    getHealth().then(setHealth).catch(() => setHealth(null));
+    getHealth()
+      .then(setHealth)
+      .catch(() => setHealth(null));
     getFeedbackStats()
       .then((res) => setDpoCount(res.total_preference_pairs))
       .catch(() => {});
@@ -119,32 +126,112 @@ export function App() {
   const currentStack = history[activeIdx] ?? [];
   const currentPtr = historyPtr[activeIdx] ?? 0;
   const activeCandidate =
-    (isComparingOriginal ? currentStack[0] : currentStack[currentPtr]) ??
+    (isComparingOriginal ? currentStack[0] : currentStack[currentPtr])?.candidate ??
     candidates[activeIdx] ??
     null;
 
-  const applyLayerFilter = useCallback(
-    (layer: LayerName, bp: Blueprint | null) => {
-      setActiveLayer(layer);
-      if (!bp) return;
-      const nextMuted = new Set<string>();
-      for (const tr of bp.tracks) {
-        if (!tr.active_layers.includes(layer)) {
-          nextMuted.add(tr.id);
-        }
+  const applyLayerFilter = useCallback((layer: LayerName, bp: Blueprint | null) => {
+    setActiveLayer(layer);
+    if (!bp) return;
+    const nextMuted = new Set<string>();
+    for (const tr of bp.tracks) {
+      if (!tr.active_layers.includes(layer)) {
+        nextMuted.add(tr.id);
       }
-      setMutedTracks(nextMuted);
-      studioAudio.setMutedTracks(nextMuted);
-    },
-    [],
-  );
+    }
+    setMutedTracks(nextMuted);
+    studioAudio.setMutedTracks(nextMuted);
+  }, []);
+
+  const syncPlan = (bp: Blueprint) => {
+    const {
+      key_root,
+      mode,
+      time_signature: { numerator, denominator, grouping },
+    } = bp.global;
+    setPlanReq((prev) => ({ ...prev, key_root, mode, numerator, denominator, grouping }));
+  };
+
+  const restore = (index: number, ptr: number, compare = false) => {
+    const entry = history[index]?.[compare ? 0 : ptr];
+    if (!entry) return;
+    setActiveIdx(index);
+    setIsComparingOriginal(compare);
+    setHistoryPtr((prev) => prev.map((value, i) => (i === index ? ptr : value)));
+    setBlueprint(entry.blueprint);
+    syncPlan(entry.blueprint);
+    studioAudio.updateCandidateLive(entry.candidate, entry.blueprint.global.tempo_bpm);
+    setCandidates((prev) => prev.map((c, i) => (i === index ? entry.candidate : c)));
+  };
+
+  const pushEdit = (candidate: CandidateResult, bp: Blueprint) => {
+    if (!blueprint) return;
+    setCandidates((prev) => prev.map((c, i) => (i === activeIdx ? candidate : c)));
+    setHistory((prev) =>
+      prev.map((stack, i) =>
+        i === activeIdx
+          ? [
+              ...stack.slice(0, currentPtr),
+              { ...stack[currentPtr], blueprint },
+              { candidate, blueprint: bp },
+            ]
+          : stack,
+      ),
+    );
+    setHistoryPtr((prev) => prev.map((ptr, i) => (i === activeIdx ? ptr + 1 : ptr)));
+    setBlueprint(bp);
+    syncPlan(bp);
+    studioAudio.updateCandidateLive(candidate, bp.global.tempo_bpm);
+  };
+
+  const handleTransform = async (patch: Partial<PlanRequest>, mode: TransformMode = "instant") => {
+    if (!blueprint || !activeCandidate) {
+      setPlanReq((prev) => ({ ...prev, ...patch }));
+      if (blueprint) setStatusMsg("Plan Blueprint to rebuild chords with the new settings.");
+      setBlueprint(null);
+      return;
+    }
+    const ts = blueprint.global.time_signature;
+    setIsMutating(true);
+    setErrorMsg(null);
+    try {
+      const result = await transformCandidate({
+        parent_generation_id: activeCandidate.generation_id,
+        blueprint,
+        target_key_root: patch.key_root,
+        target_mode: patch.mode,
+        target_time_signature: patch.grouping
+          ? {
+              ...ts,
+              numerator: patch.numerator ?? ts.numerator,
+              denominator: patch.denominator ?? ts.denominator,
+              grouping: patch.grouping,
+            }
+          : undefined,
+        transform_mode: mode,
+      });
+      pushEdit(result.candidate, result.blueprint);
+      setStatusMsg("Applied " + mode.replaceAll("_", " ") + " · " + result.candidate.engine_used);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Transform failed.");
+    } finally {
+      setIsMutating(false);
+    }
+  };
 
   const handlePlan = async () => {
     setErrorMsg(null);
     setIsPlanning(true);
     try {
       const res = await planBlueprint(planReq);
+      syncPlan(res.blueprint);
       setBlueprint(res.blueprint);
+      studioAudio.stop();
+      setIsPlaying(false);
+      setCandidates([]);
+      setHistory([]);
+      setHistoryPtr([]);
+      setIsComparingOriginal(false);
       setAntiCliche(res.anti_cliche);
       setPlannerSource(res.planner_source);
       setSelectedBars([]);
@@ -173,7 +260,7 @@ export function App() {
         setGenerationProgress(ev);
       });
       setCandidates(res.candidates);
-      setHistory(res.candidates.map((c) => [c]));
+      setHistory(res.candidates.map((candidate) => [{ candidate, blueprint }]));
       setHistoryPtr(res.candidates.map(() => 0));
       setIsComparingOriginal(false);
       setActiveIdx(0);
@@ -223,16 +310,7 @@ export function App() {
           .catch(() => {});
       }
 
-      const next = [...candidates];
-      next[activeIdx] = mutated;
-      setCandidates(next);
-      setHistory((prev) =>
-        prev.map((stack, i) =>
-          i === activeIdx ? [...stack.slice(0, currentPtr + 1), mutated] : stack,
-        ),
-      );
-      setHistoryPtr((prev) => prev.map((ptr, i) => (i === activeIdx ? ptr + 1 : ptr)));
-      setIsComparingOriginal(false);
+      pushEdit(mutated, blueprint);
       setStatusMsg(
         `Mutated (${mutationOp}) on ${unlockedTracks.join(", ")} — locked tracks preserved 100%.`,
       );
@@ -316,11 +394,12 @@ export function App() {
         harmonic_spice: planReq.harmonic_spice,
         seamless_loop: planReq.seamless_loop,
       });
+      syncPlan(res.blueprint);
       setBlueprint(res.blueprint);
       setAntiCliche(null);
       setPlannerSource("theory_fallback");
       setCandidates([res.candidate]);
-      setHistory([[res.candidate]]);
+      setHistory([[{ candidate: res.candidate, blueprint: res.blueprint }]]);
       setHistoryPtr([0]);
       setActiveIdx(0);
       setIsComparingOriginal(false);
@@ -361,14 +440,17 @@ export function App() {
             </span>
             {isJuceHost() && (
               <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
-                DAW Sync{dawSync ? `: ${dawSync.bpm} BPM ${dawSync.numerator}/${dawSync.denominator}` : ""}
+                DAW Sync
+                {dawSync ? `: ${dawSync.bpm} BPM ${dawSync.numerator}/${dawSync.denominator}` : ""}
               </span>
             )}
           </div>
 
           <div className="flex items-center gap-3 font-mono text-[11px] text-zinc-400">
             <span className="inline-flex items-center gap-1.5">
-              <Activity className={`h-3.5 w-3.5 ${health ? "text-emerald-400" : "text-rose-400"}`} />
+              <Activity
+                className={`h-3.5 w-3.5 ${health ? "text-emerald-400" : "text-rose-400"}`}
+              />
               {health ? "API Online" : "API Offline"}
             </span>
             {health && (
@@ -393,7 +475,9 @@ export function App() {
                     if (ok) {
                       setAudioBackend(studioAudio.getBackendMode());
                       setSoundFontLabel(studioAudio.getSoundFontName());
-                      setStatusMsg(`Loaded SoundFont '${file.name}' into SpessaSynth AudioWorklet.`);
+                      setStatusMsg(
+                        `Loaded SoundFont '${file.name}' into SpessaSynth AudioWorklet.`,
+                      );
                     }
                   } catch (err) {
                     setErrorMsg(
@@ -413,15 +497,16 @@ export function App() {
       </header>
 
       <main className="mx-auto flex max-w-7xl flex-col gap-4 px-5 py-5">
-        <PromptBar
-          value={planReq}
-          onChange={setPlanReq}
-          onPlan={handlePlan}
-          isPlanning={isPlanning}
-          onUploadMidi={handleUploadMidi}
-          isAccompanying={isAccompanying}
-        />
-
+        <div inert={isMutating || isGenerating}>
+          <PromptBar
+            value={planReq}
+            onChange={setPlanReq}
+            onPlan={handlePlan}
+            isPlanning={isPlanning}
+            onUploadMidi={handleUploadMidi}
+            isAccompanying={isAccompanying}
+          />
+        </div>
         {errorMsg && (
           <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
             {errorMsg}
@@ -434,139 +519,137 @@ export function App() {
         )}
 
         {blueprint && (
-          <BlueprintEditor
-            blueprint={blueprint}
-            antiCliche={antiCliche}
-            plannerSource={plannerSource}
-            onUpdateChord={(barIndex, chordIdx, symbol) => {
-              setBlueprint((prev) => {
-                if (!prev) return prev;
-                return {
-                  ...prev,
-                  bars: prev.bars.map((b) =>
-                    b.bar_index === barIndex
-                      ? {
-                          ...b,
-                          chords: b.chords.map((c, idx) =>
-                            idx === chordIdx ? { ...c, symbol } : c,
-                          ),
-                        }
-                      : b,
-                  ),
-                };
-              });
-            }}
-            onUpdateChordBeat={(barIndex, chordIdx, beat) => {
-              setBlueprint((prev) => {
-                if (!prev) return prev;
-                return {
-                  ...prev,
-                  bars: prev.bars.map((b) =>
-                    b.bar_index === barIndex
-                      ? {
-                          ...b,
-                          chords: b.chords.map((c, idx) =>
-                            idx === chordIdx ? { ...c, beat } : c,
-                          ),
-                        }
-                      : b,
-                  ),
-                };
-              });
-            }}
-            onUpdateTrack={(trackId, patch) => {
-              setBlueprint((prev) => {
-                if (!prev) return prev;
-                return {
-                  ...prev,
-                  tracks: prev.tracks.map((t) => (t.id === trackId ? { ...t, ...patch } : t)),
-                };
-              });
-            }}
-            onGenerate={handleGenerate}
-            isGenerating={isGenerating}
-            generationProgress={generationProgress}
-          />
-        )}
-
-        {blueprint && activeCandidate && (
-          <>
-            <LayerMixer
+          <div inert={isMutating || isComparingOriginal}>
+            <BlueprintEditor
               blueprint={blueprint}
-              candidates={candidates}
-              activeIdx={activeIdx}
-              onSelectCandidate={(idx) => {
-                studioAudio.stop();
-                setIsPlaying(false);
-                setIsComparingOriginal(false);
-                setActiveIdx(idx);
-              }}
-              activeLayer={activeLayer}
-              onSelectLayer={(layer) => applyLayerFilter(layer, blueprint)}
-              mutedTracks={mutedTracks}
-              onToggleMute={(trackId) => {
-                setMutedTracks((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(trackId)) next.delete(trackId);
-                  else next.add(trackId);
-                  studioAudio.setMutedTracks(next);
-                  return next;
-                });
-              }}
-              onToggleLock={(trackId) => {
+              antiCliche={antiCliche}
+              plannerSource={plannerSource}
+              onUpdateChord={(barIndex, chordIdx, symbol) => {
                 setBlueprint((prev) => {
                   if (!prev) return prev;
                   return {
                     ...prev,
-                    tracks: prev.tracks.map((t) =>
-                      t.id === trackId ? { ...t, locked: !t.locked } : t,
+                    bars: prev.bars.map((b) =>
+                      b.bar_index === barIndex
+                        ? {
+                            ...b,
+                            chords: b.chords.map((c, idx) =>
+                              idx === chordIdx ? { ...c, symbol } : c,
+                            ),
+                          }
+                        : b,
                     ),
                   };
                 });
               }}
-              isPlaying={isPlaying}
-              onTogglePlay={handleTogglePlay}
-              soundPreset={soundPreset}
-              onChangePreset={(p) => {
-                setSoundPreset(p);
-                studioAudio.setPreset(p);
+              onUpdateChordBeat={(barIndex, chordIdx, beat) => {
+                setBlueprint((prev) => {
+                  if (!prev) return prev;
+                  return {
+                    ...prev,
+                    bars: prev.bars.map((b) =>
+                      b.bar_index === barIndex
+                        ? {
+                            ...b,
+                            chords: b.chords.map((c, idx) =>
+                              idx === chordIdx ? { ...c, beat } : c,
+                            ),
+                          }
+                        : b,
+                    ),
+                  };
+                });
               }}
-              selectedBars={selectedBars}
-              mutationOp={mutationOp}
-              onChangeMutationOp={setMutationOp}
-              onMutate={handleMutate}
-              isMutating={isMutating}
-              canUndo={currentPtr > 0 && !isComparingOriginal}
-              canRedo={currentPtr < currentStack.length - 1 && !isComparingOriginal}
-              onUndo={() => {
-                studioAudio.stop();
-                setIsPlaying(false);
-                setHistoryPtr((prev) =>
-                  prev.map((ptr, i) => (i === activeIdx ? Math.max(0, ptr - 1) : ptr)),
-                );
+              onUpdateTrack={(trackId, patch) => {
+                setBlueprint((prev) => {
+                  if (!prev) return prev;
+                  return {
+                    ...prev,
+                    tracks: prev.tracks.map((t) => (t.id === trackId ? { ...t, ...patch } : t)),
+                  };
+                });
               }}
-              onRedo={() => {
-                studioAudio.stop();
-                setIsPlaying(false);
-                setHistoryPtr((prev) =>
-                  prev.map((ptr, i) =>
-                    i === activeIdx ? Math.min(currentStack.length - 1, ptr + 1) : ptr,
-                  ),
-                );
-              }}
-              isComparingOriginal={isComparingOriginal}
-              hasOriginal={currentStack.length > 1}
-              onToggleCompare={() => {
-                studioAudio.stop();
-                setIsPlaying(false);
-                setIsComparingOriginal((v) => !v);
-              }}
-              onExport={handleExport}
-              onExportToDisk={handleExportToDisk}
-              onExportStemPack={handleExportStemPack}
-              isExportingPack={isExportingPack}
+              onGenerate={handleGenerate}
+              isGenerating={isGenerating}
+              generationProgress={generationProgress}
             />
+          </div>
+        )}
 
+        <HarmonicRhythmLab
+          plan={
+            activeCandidate && blueprint
+              ? {
+                  ...planReq,
+                  ...blueprint.global.time_signature,
+                  key_root: blueprint.global.key_root,
+                  mode: blueprint.global.mode,
+                }
+              : planReq
+          }
+          candidate={activeCandidate}
+          busy={isComparingOriginal || isPlanning || isGenerating || isMutating || isAccompanying}
+          tick={isPlaying ? playheadTick : null}
+          muted={mutedTracks}
+          change={handleTransform}
+        />
+
+        {blueprint && activeCandidate && (
+          <>
+            <div inert={isMutating}>
+              <LayerMixer
+                blueprint={blueprint}
+                candidates={candidates}
+                activeIdx={activeIdx}
+                onSelectCandidate={(idx) => restore(idx, historyPtr[idx])}
+                activeLayer={activeLayer}
+                onSelectLayer={(layer) => applyLayerFilter(layer, blueprint)}
+                mutedTracks={mutedTracks}
+                onToggleMute={(trackId) => {
+                  setMutedTracks((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(trackId)) next.delete(trackId);
+                    else next.add(trackId);
+                    studioAudio.setMutedTracks(next);
+                    return next;
+                  });
+                }}
+                onToggleLock={(trackId) => {
+                  setBlueprint((prev) => {
+                    if (!prev) return prev;
+                    return {
+                      ...prev,
+                      tracks: prev.tracks.map((t) =>
+                        t.id === trackId ? { ...t, locked: !t.locked } : t,
+                      ),
+                    };
+                  });
+                }}
+                isPlaying={isPlaying}
+                onTogglePlay={handleTogglePlay}
+                soundPreset={soundPreset}
+                onChangePreset={(p) => {
+                  setSoundPreset(p);
+                  studioAudio.setPreset(p);
+                }}
+                selectedBars={selectedBars}
+                mutationOp={mutationOp}
+                onChangeMutationOp={setMutationOp}
+                onMutate={handleMutate}
+                isMutating={isMutating}
+                canUndo={currentPtr > 0 && !isComparingOriginal}
+                canRedo={currentPtr < currentStack.length - 1 && !isComparingOriginal}
+                onUndo={() => restore(activeIdx, currentPtr - 1)}
+                onRedo={() => restore(activeIdx, currentPtr + 1)}
+                isComparingOriginal={isComparingOriginal}
+                hasOriginal={currentStack.length > 1}
+                onToggleCompare={() => restore(activeIdx, currentPtr, !isComparingOriginal)}
+                onExport={handleExport}
+                onExportToDisk={handleExportToDisk}
+                onExportStemPack={handleExportStemPack}
+                isExportingPack={isExportingPack}
+              />
+            </div>
             <PianoRoll
               blueprint={blueprint}
               candidate={activeCandidate}
